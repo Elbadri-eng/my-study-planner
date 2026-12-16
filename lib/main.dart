@@ -1,121 +1,281 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
-void main() {
-  runApp(const MyApp());
-}
+void main() => runApp(const StudyPlannerApp());
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+// The Study Atelier colour system.
+const warmPaper = Color(0xFFF5F1E8);
+const deepInk = Color(0xFF252B29);
+const oxblood = Color(0xFF783D46);
+const mutedSage = Color(0xFF89947A);
+const antiqueBrass = Color(0xFFB49A69);
+const softWhite = Color(0xFFFFFCF6);
 
-  // This widget is the root of your application.
+const serif = 'DM Serif Display';
+const sans = 'DM Sans';
+
+// Shared style for the small uppercase labels.
+const labelStyle = TextStyle(
+  fontSize: 12,
+  fontWeight: FontWeight.w600,
+  letterSpacing: 1.5,
+  color: deepInk,
+);
+
+class StudyPlannerApp extends StatelessWidget {
+  const StudyPlannerApp({super.key});
+
   @override
   Widget build(BuildContext context) {
+    // STATIC: MaterialApp with the app-wide theme.
     return MaterialApp(
-      title: 'Flutter Demo',
+      title: 'My Study Planner',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+        fontFamily: sans,
+        scaffoldBackgroundColor: warmPaper,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: oxblood,
+          primary: oxblood,
+          surface: warmPaper,
+          onSurface: deepInk,
+        ),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: const HomeScreen(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
-  }
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
+    // STATIC: Scaffold, the basic page layout.
     return Scaffold(
+      // STATIC: AppBar with the app title.
       appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
+        backgroundColor: warmPaper,
+        foregroundColor: deepInk,
+        title: const Text(
+          'My Study Planner',
+          style: TextStyle(fontFamily: serif, fontSize: 24),
+        ),
+        // A thin brass rule, like the header of a journal.
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, color: antiqueBrass),
         ),
       ),
+      // STATIC: Scrollable content, centred on wide screens.
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: ListView(
+              // Bottom space keeps the button off the last card.
+              padding: const EdgeInsets.fromLTRB(20, 28, 20, 96),
+              children: const [
+                // STATIC: Journal header with brand, week and main heading.
+                Entrance(
+                  order: 0,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Wrap moves the week to a new line on narrow screens.
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 16,
+                        runSpacing: 8,
+                        children: [
+                          Text('STUDY ATELIER', style: labelStyle),
+                          Text('WEEK 01 · DECEMBER 2026', style: labelStyle),
+                        ],
+                      ),
+                      SizedBox(height: 16),
+                      Text(
+                        'A page for the week ahead',
+                        style: TextStyle(
+                          fontFamily: serif,
+                          fontSize: 32,
+                          height: 1.15,
+                          color: oxblood,
+                        ),
+                      ),
+                      SizedBox(height: 12),
+                      Text(
+                        'Your time. Your discipline. Your progress.',
+                        style: TextStyle(fontSize: 16),
+                      ),
+                      SizedBox(height: 20),
+                      Divider(height: 1, color: antiqueBrass),
+                      SizedBox(height: 24),
+                    ],
+                  ),
+                ),
+                // STATIC: Study goals heading and supporting label.
+                Entrance(
+                  order: 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Your Study Goals',
+                        style: TextStyle(fontFamily: serif, fontSize: 24),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'THREE SUBJECTS · PLANNED SESSIONS',
+                        style: labelStyle,
+                      ),
+                      SizedBox(height: 16),
+                    ],
+                  ),
+                ),
+                // STATIC: Three hard-coded goal cards.
+                Entrance(
+                  order: 2,
+                  child: GoalCard(
+                    number: '01',
+                    subject: 'Mobile App Development',
+                    hours: 6,
+                    accent: oxblood,
+                  ),
+                ),
+                Entrance(
+                  order: 3,
+                  child: GoalCard(
+                    number: '02',
+                    subject: 'Database Systems',
+                    hours: 4,
+                    accent: mutedSage,
+                  ),
+                ),
+                Entrance(
+                  order: 4,
+                  child: GoalCard(
+                    number: '03',
+                    subject: 'Software Engineering',
+                    hours: 5,
+                    accent: antiqueBrass,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      // STATIC: Floating button. It has no action until Phase 2.
       floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
+        onPressed: () {},
+        tooltip: 'Add goal',
+        backgroundColor: oxblood,
+        foregroundColor: softWhite,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+/// One study goal: its number, subject and planned hours.
+class GoalCard extends StatelessWidget {
+  const GoalCard({
+    super.key,
+    required this.number,
+    required this.subject,
+    required this.hours,
+    required this.accent,
+  });
+
+  final String number;
+  final String subject;
+  final int hours;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    // STATIC: Card holding a ListTile.
+    return Card(
+      color: softWhite,
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(4),
+        side: BorderSide(color: antiqueBrass.withAlpha(100)),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 10,
+        ),
+        // STATIC: Numbered marker framed in the subject's accent colour.
+        leading: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border.all(color: accent, width: 2),
+          ),
+          child: Text(
+            number,
+            style: const TextStyle(fontFamily: serif, fontSize: 18),
+          ),
+        ),
+        title: Text(
+          subject,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: deepInk,
+          ),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          // STATIC: Clock icon and planned hours.
+          child: Row(
+            children: [
+              Icon(Icons.schedule, size: 16, color: accent),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  '$hours hours planned',
+                  style: const TextStyle(fontSize: 14, color: deepInk),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fades and lifts its child into place once, later for a higher [order].
+/// TweenAnimationBuilder runs the animation, so no StatefulWidget is needed.
+class Entrance extends StatelessWidget {
+  const Entrance({super.key, required this.order, required this.child});
+
+  final int order;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // Skip the motion if the user has turned animations off.
+    if (MediaQuery.of(context).disableAnimations) return child;
+
+    // STATIC: Entrance animation wrapper.
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 800),
+      // Interval delays the start of each later item.
+      curve: Interval(order * 0.12, 1, curve: Curves.easeOutCubic),
+      child: child,
+      builder: (context, value, child) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, 16 * (1 - value)),
+          child: child,
+        ),
       ),
     );
   }
