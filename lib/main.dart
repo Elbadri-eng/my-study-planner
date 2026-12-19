@@ -68,9 +68,22 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
   int nextSample = 0;
 
-  // LOGIC: Goals that still need to animate in, or are animating out.
+  // LOGIC: Goals that still need to play their entrance animation.
   late final Set<Map<String, dynamic>> entering = {...goals};
-  final Set<Map<String, dynamic>> removing = {};
+
+  // LOGIC: Statistics are calculated from the goals list every time they are
+  // needed. They are never stored, so they cannot get out of date.
+  int get totalHours {
+    return goals.fold<int>(0, (sum, goal) => sum + (goal['hours'] as int));
+  }
+
+  int get completedGoals {
+    return goals.where((goal) => goal['done'] == true).length;
+  }
+
+  int get remainingGoals {
+    return goals.where((goal) => goal['done'] == false).length;
+  }
 
   /// LOGIC: Adds the next sample goal.
   void addGoal() {
@@ -92,22 +105,58 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => goal['done'] = !(goal['done'] as bool));
   }
 
-  /// LOGIC: Starts the exit animation, or removes at once if motion is off.
+  /// LOGIC: Removes a goal at once, so the statistics change with it.
   void deleteGoal(Map<String, dynamic> goal) {
-    if (MediaQuery.of(context).disableAnimations) {
-      removeGoal(goal);
-    } else {
-      setState(() => removing.add(goal));
-    }
-  }
-
-  /// LOGIC: Takes the goal out of the list.
-  void removeGoal(Map<String, dynamic> goal) {
     setState(() {
       goals.remove(goal);
       entering.remove(goal);
-      removing.remove(goal);
     });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Removed ${goal['subject']}')));
+  }
+
+  /// STATIC: Row of three StatCards sharing the width evenly.
+  Widget buildStatistics() {
+    return Entrance(
+      order: 1,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 28),
+        // Not "stretch": a list item has unlimited height, so stretching
+        // the cards vertically would cause a layout error.
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: StatCard(
+                title: 'Total Hours',
+                value: totalHours,
+                icon: Icons.schedule,
+                accent: oxblood,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: StatCard(
+                title: 'Completed',
+                value: completedGoals,
+                icon: Icons.check_circle_outline,
+                accent: mutedSage,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: StatCard(
+                title: 'Remaining',
+                value: remainingGoals,
+                icon: Icons.hourglass_empty,
+                accent: antiqueBrass,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -138,50 +187,47 @@ class _HomeScreenState extends State<HomeScreen> {
             // CONNECTION: The goals data is turned into widgets here.
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(20, 28, 20, 96),
-              // Item 0 is the header. An empty list shows one message.
-              itemCount: goals.isEmpty ? 2 : goals.length + 1,
+              // Items 0-2 are the header, statistics and heading.
+              // An empty list shows one message after them.
+              itemCount: goals.isEmpty ? 4 : goals.length + 3,
               itemBuilder: (context, index) {
                 if (index == 0) return const JournalHeader();
+                if (index == 1) return buildStatistics();
+                if (index == 2) return const GoalsHeading();
                 if (goals.isEmpty) return const EmptyState();
 
-                final goal = goals[index - 1];
-                final isRemoving = removing.contains(goal);
-                final delay = (index * 0.12).clamp(0.0, 0.5);
+                final goalIndex = index - 3;
+                final goal = goals[goalIndex];
+                final delay = ((goalIndex + 1) * 0.12).clamp(0.0, 0.5);
 
-                // STATIC: Fades and resizes a card as it arrives or leaves.
+                // STATIC: Fades a new card in. Existing cards are unchanged.
                 return TweenAnimationBuilder<double>(
                   key: ObjectKey(goal),
                   tween: Tween(
                     begin: entering.contains(goal) && !noMotion ? 0 : 1,
-                    end: isRemoving ? 0 : 1,
+                    end: 1,
                   ),
                   duration: noMotion
                       ? Duration.zero
-                      : Duration(milliseconds: isRemoving ? 300 : 700),
-                  curve: isRemoving
-                      ? Curves.easeIn
-                      : Interval(delay, 1, curve: Curves.easeOutCubic),
-                  onEnd: () {
-                    entering.remove(goal);
-                    if (removing.contains(goal)) removeGoal(goal);
-                  },
-                  builder: (context, value, child) => ClipRect(
-                    child: Align(
-                      heightFactor: value,
-                      child: Opacity(opacity: value, child: child),
+                      : const Duration(milliseconds: 600),
+                  curve: Interval(delay, 1, curve: Curves.easeOutCubic),
+                  onEnd: () => entering.remove(goal),
+                  builder: (context, value, child) => Opacity(
+                    opacity: value,
+                    alwaysIncludeSemantics: true,
+                    child: Transform.translate(
+                      offset: Offset(0, 16 * (1 - value)),
+                      child: child,
                     ),
                   ),
                   // CONNECTION: Card actions call the logic functions.
-                  child: IgnorePointer(
-                    ignoring: isRemoving,
-                    child: GoalCard(
-                      number: '$index'.padLeft(2, '0'),
-                      subject: goal['subject'] as String,
-                      hours: goal['hours'] as int,
-                      done: goal['done'] as bool,
-                      onToggle: () => toggleGoal(goal),
-                      onDelete: () => deleteGoal(goal),
-                    ),
+                  child: GoalCard(
+                    number: '${goalIndex + 1}'.padLeft(2, '0'),
+                    subject: goal['subject'] as String,
+                    hours: goal['hours'] as int,
+                    done: goal['done'] as bool,
+                    onToggle: () => toggleGoal(goal),
+                    onDelete: () => deleteGoal(goal),
                   ),
                 );
               },
@@ -197,6 +243,79 @@ class _HomeScreenState extends State<HomeScreen> {
         foregroundColor: softWhite,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+/// One reusable statistic: icon, animated number and title.
+class StatCard extends StatelessWidget {
+  const StatCard({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.accent,
+  });
+
+  final String title;
+  final int value;
+  final IconData icon;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final noMotion = MediaQuery.of(context).disableAnimations;
+
+    // STATIC: Card with an accent rule, icon, number and title.
+    return Card(
+      color: softWhite,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(4),
+        side: BorderSide(color: antiqueBrass.withAlpha(100)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(height: 3, color: accent),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 20, color: accent),
+                const SizedBox(height: 8),
+                // The number counts up or down to its new value.
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: value.toDouble()),
+                  duration: noMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 500),
+                  curve: Curves.easeOut,
+                  builder: (context, number, _) => Text(
+                    '${number.round()}',
+                    style: const TextStyle(fontFamily: serif, fontSize: 30),
+                  ),
+                ),
+                // FittedBox shrinks long titles instead of overflowing.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -247,23 +366,32 @@ class JournalHeader extends StatelessWidget {
             ],
           ),
         ),
-        // STATIC: Study goals heading and supporting label.
-        Entrance(
-          order: 1,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Your Study Goals',
-                style: TextStyle(fontFamily: serif, fontSize: 24),
-              ),
-              SizedBox(height: 4),
-              Text('YOUR PLANNED SESSIONS', style: labelStyle),
-              SizedBox(height: 16),
-            ],
-          ),
-        ),
       ],
+    );
+  }
+}
+
+/// The "Your Study Goals" heading above the list.
+class GoalsHeading extends StatelessWidget {
+  const GoalsHeading({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // STATIC: Study goals heading and supporting label.
+    return Entrance(
+      order: 2,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Your Study Goals',
+            style: TextStyle(fontFamily: serif, fontSize: 24),
+          ),
+          SizedBox(height: 4),
+          Text('YOUR PLANNED SESSIONS', style: labelStyle),
+          SizedBox(height: 16),
+        ],
+      ),
     );
   }
 }
@@ -431,6 +559,7 @@ class Entrance extends StatelessWidget {
       child: child,
       builder: (context, value, child) => Opacity(
         opacity: value,
+        alwaysIncludeSemantics: true,
         child: Transform.translate(
           offset: Offset(0, 16 * (1 - value)),
           child: child,

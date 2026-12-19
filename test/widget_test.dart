@@ -1,30 +1,96 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
 import 'package:study_planner/main.dart';
 
+/// Checks the number shown inside the StatCard with the given title.
+void expectStat(String title, String value) {
+  expect(
+    find.descendant(
+      of: find.widgetWithText(StatCard, title),
+      matching: find.text(value),
+    ),
+    findsOneWidget,
+  );
+}
+
+Future<void> openApp(WidgetTester tester) async {
+  // A tall screen keeps every goal on screen so taps always hit.
+  tester.view.physicalSize = const Size(800, 1800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const StudyPlannerApp());
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const StudyPlannerApp());
+  testWidgets('shows the Phase 1 content and correct starting statistics', (
+    tester,
+  ) async {
+    await openApp(tester);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('My Study Planner'), findsOneWidget);
+    expect(find.text('Your Study Goals'), findsOneWidget);
+    expect(find.byType(GoalCard), findsNWidgets(3));
+    expect(find.byType(StatCard), findsNWidgets(3));
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expectStat('Total Hours', '15');
+    expectStat('Completed', '0');
+    expectStat('Remaining', '3');
+  }, semanticsEnabled: false);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  testWidgets('completing and undoing a goal updates statistics', (
+    tester,
+  ) async {
+    await openApp(tester);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
-  });
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expectStat('Total Hours', '15');
+    expectStat('Completed', '1');
+    expectStat('Remaining', '2');
+    expect(find.text('6 hours · Completed'), findsOneWidget);
+
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expectStat('Completed', '0');
+    expectStat('Remaining', '3');
+  }, semanticsEnabled: false);
+
+  testWidgets('adding and deleting goals update statistics', (tester) async {
+    await openApp(tester);
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Computer Networks'), findsOneWidget);
+    expectStat('Total Hours', '18');
+    expectStat('Remaining', '4');
+
+    await tester.tap(find.byIcon(Icons.delete_outline).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(GoalCard), findsNWidgets(3));
+    expectStat('Total Hours', '12');
+    expectStat('Remaining', '3');
+  }, semanticsEnabled: false);
+
+  testWidgets('empty state shows zeros and disappears after adding', (
+    tester,
+  ) async {
+    await openApp(tester);
+
+    while (find.byIcon(Icons.delete_outline).evaluate().isNotEmpty) {
+      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('A fresh page awaits'), findsOneWidget);
+    expectStat('Total Hours', '0');
+    expectStat('Completed', '0');
+    expectStat('Remaining', '0');
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(find.text('A fresh page awaits'), findsNothing);
+    expect(find.byType(GoalCard), findsOneWidget);
+    expectStat('Total Hours', '3');
+    expectStat('Remaining', '1');
+  }, semanticsEnabled: false);
 }
