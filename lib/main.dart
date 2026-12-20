@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -9,14 +11,13 @@ import 'auth/auth_screen.dart';
 import 'auth/auth_service.dart';
 import 'database_helper.dart';
 import 'firebase_options.dart';
+import 'services/firestore_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Initialize Firebase.
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // Configure SQLite for Chrome.
   if (kIsWeb) {
@@ -80,23 +81,16 @@ class AuthGate extends StatelessWidget {
     return StreamBuilder<User?>(
       stream: AuthService().authStateChanges,
       builder: (context, snapshot) {
-        // Wait for Firebase to determine authentication state.
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(
-                color: oxblood,
-              ),
-            ),
+            body: Center(child: CircularProgressIndicator(color: oxblood)),
           );
         }
 
-        // User is logged in.
         if (snapshot.hasData) {
           return const HomeScreen();
         }
 
-        // User is not logged in.
         return const AuthScreen();
       },
     );
@@ -115,37 +109,105 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final FirestoreService _firestoreService = FirestoreService();
+
+  // Real-time Firestore subscription.
+  StreamSubscription<List<Map<String, dynamic>>>? _goalsSubscription;
+
   List<Map<String, dynamic>> goals = [];
 
   bool isLoading = true;
+  bool isImporting = false;
+  bool defaultsImported = false;
 
   @override
   void initState() {
     super.initState();
-    loadGoals();
+
+    // Listen for real-time Firestore changes.
+    _goalsSubscription = _firestoreService.watchGoals().listen(
+      (updatedGoals) {
+        if (!mounted) return;
+
+        setState(() {
+          goals = updatedGoals;
+          isLoading = false;
+        });
+      },
+      onError: (error) {
+        if (!mounted) return;
+
+        setState(() {
+          isLoading = false;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load cloud goals: $error')),
+        );
+      },
+    );
+
+    checkDefaultGoals();
   }
 
-  // Load goals from SQLite.
-  Future<void> loadGoals() async {
+  // Check whether default goals have been imported.
+  Future<void> checkDefaultGoals() async {
     try {
-      final loadedGoals = await DatabaseHelper.instance.getGoals();
+      final imported = await _firestoreService.areDefaultGoalsImported();
 
       if (!mounted) return;
 
       setState(() {
-        goals = loadedGoals;
-        isLoading = false;
+        defaultsImported = imported;
       });
     } catch (error) {
       if (!mounted) return;
 
-      setState(() {
-        isLoading = false;
-      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not check imported goals: $error')),
+      );
+    }
+  }
+
+  // Cancel Firestore subscription when screen closes.
+  @override
+  void dispose() {
+    _goalsSubscription?.cancel();
+    super.dispose();
+  }
+
+  // Manually import default goals from SQLite.
+  Future<void> importDefaultGoals() async {
+    setState(() {
+      isImporting = true;
+    });
+
+    try {
+      // Read existing local goals.
+      final localGoals = await DatabaseHelper.instance.getGoals();
+
+      // Import them into the current user's Firestore collection.
+      await _firestoreService.migrateDefaultGoals(localGoals);
+
+      // Refresh import-button status.
+      await checkDefaultGoals();
+
+      if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load goals: $error')),
+        const SnackBar(content: Text('Default goals imported successfully!')),
       );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Import failed: $error')));
+    } finally {
+      if (mounted) {
+        setState(() {
+          isImporting = false;
+        });
+      }
     }
   }
 
@@ -153,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int get totalHours {
     return goals.fold<int>(
       0,
-      (total, goal) => total + (goal['hours'] as int),
+      (total, goal) => total + (goal['hours'] as num).toInt(),
     );
   }
 
@@ -167,29 +229,43 @@ class _HomeScreenState extends State<HomeScreen> {
     return goals.where((goal) => goal['done'] == false).length;
   }
 
-  // Add a goal to the database.
+  // Add a goal to Firestore.
+  // The real-time stream updates the dashboard automatically.
   Future<void> addGoal(String subject, int hours) async {
-    await DatabaseHelper.instance.insertGoal({
-      'subject': subject,
-      'hours': hours,
-      'done': false,
-    });
+    try {
+      await _firestoreService.addGoal(subject: subject, hours: hours);
+    } catch (error) {
+      if (!mounted) return;
 
-    await loadGoals();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not add goal: $error')));
+    }
   }
 
   // Change a goal's completion status.
-  Future<void> toggleGoal(int id, bool done) async {
-    await DatabaseHelper.instance.updateGoal(id, done);
+  Future<void> toggleGoal(String id, bool done) async {
+    try {
+      await _firestoreService.updateGoal(goalId: id, done: done);
+    } catch (error) {
+      if (!mounted) return;
 
-    await loadGoals();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not update goal: $error')));
+    }
   }
 
   // Delete a goal.
-  Future<void> deleteGoal(int id) async {
-    await DatabaseHelper.instance.deleteGoal(id);
+  Future<void> deleteGoal(String id) async {
+    try {
+      await _firestoreService.deleteGoal(id);
+    } catch (error) {
+      if (!mounted) return;
 
-    await loadGoals();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not delete goal: $error')));
+    }
   }
 
   // Open the add-goal screen.
@@ -201,10 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (result == null) return;
 
-    await addGoal(
-      result['subject'] as String,
-      result['hours'] as int,
-    );
+    await addGoal(result['subject'] as String, result['hours'] as int);
   }
 
   // Sign out the current user.
@@ -214,11 +287,8 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not sign out: $error'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not sign out: $error')));
     }
   }
 
@@ -228,10 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text(
           'My Study Planner',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0.3,
-          ),
+          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.3),
         ),
         actions: [
           IconButton(
@@ -251,9 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
 
       body: isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: oxblood),
-            )
+          ? const Center(child: CircularProgressIndicator(color: oxblood))
           : SafeArea(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
@@ -272,7 +337,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: antiqueBrass,
                         ),
                       ),
+
                       const SizedBox(width: 10),
+
                       Expanded(
                         child: StatCard(
                           title: 'Completed',
@@ -281,7 +348,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: mutedSage,
                         ),
                       ),
+
                       const SizedBox(width: 10),
+
                       Expanded(
                         child: StatCard(
                           title: 'Remaining',
@@ -299,18 +368,39 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   const SizedBox(height: 15),
 
+                  // Manual SQLite-to-Firestore import button.
+                  if (!defaultsImported) ...[
+                    OutlinedButton.icon(
+                      onPressed: isImporting ? null : importDefaultGoals,
+                      icon: isImporting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.cloud_upload_outlined),
+                      label: Text(
+                        isImporting ? 'Importing...' : 'Import Default Goals',
+                      ),
+                    ),
+
+                    const SizedBox(height: 15),
+                  ],
+
                   if (goals.isEmpty)
                     const EmptyState()
                   else
                     ...goals.map((goal) {
+                      final goalId = goal['id'] as String;
+
                       return GoalCard(
-                        key: ValueKey(goal['id']),
+                        key: ValueKey(goalId),
                         goal: goal,
                         onToggle: (done) {
-                          toggleGoal(goal['id'] as int, done);
+                          toggleGoal(goalId, done);
                         },
                         onDelete: () {
-                          deleteGoal(goal['id'] as int);
+                          deleteGoal(goalId);
                         },
                       );
                     }),
@@ -379,9 +469,7 @@ class StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: softWhite,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: antiqueBrass.withValues(alpha: 0.35),
-        ),
+        border: Border.all(color: antiqueBrass.withValues(alpha: 0.35)),
       ),
       child: Column(
         children: [
@@ -403,10 +491,7 @@ class StatCard extends StatelessWidget {
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: deepInk,
-              fontSize: 11,
-            ),
+            style: const TextStyle(color: deepInk, fontSize: 11),
           ),
         ],
       ),
@@ -465,7 +550,9 @@ class GoalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isDone = goal['done'] == true;
-    final int hours = goal['hours'] as int;
+
+    // Firestore numbers can be int or double.
+    final int hours = (goal['hours'] as num).toInt();
 
     return Entrance(
       child: Container(
@@ -474,9 +561,7 @@ class GoalCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: softWhite,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: antiqueBrass.withValues(alpha: 0.35),
-          ),
+          border: Border.all(color: antiqueBrass.withValues(alpha: 0.35)),
         ),
         child: Row(
           children: [
@@ -510,10 +595,7 @@ class GoalCard extends StatelessWidget {
 
                   Text(
                     '$hours hours · ${isDone ? 'Completed' : 'In progress'}',
-                    style: const TextStyle(
-                      color: mutedSage,
-                      fontSize: 12,
-                    ),
+                    style: const TextStyle(color: mutedSage, fontSize: 12),
                   ),
                 ],
               ),
@@ -522,10 +604,7 @@ class GoalCard extends StatelessWidget {
             IconButton(
               tooltip: 'Delete goal',
               onPressed: onDelete,
-              icon: const Icon(
-                Icons.delete_outline,
-                color: oxblood,
-              ),
+              icon: const Icon(Icons.delete_outline, color: oxblood),
             ),
           ],
         ),
@@ -551,11 +630,7 @@ class EmptyState extends StatelessWidget {
       ),
       child: const Column(
         children: [
-          Icon(
-            Icons.menu_book_outlined,
-            color: antiqueBrass,
-            size: 45,
-          ),
+          Icon(Icons.menu_book_outlined, color: antiqueBrass, size: 45),
 
           SizedBox(height: 12),
 
@@ -573,10 +648,7 @@ class EmptyState extends StatelessWidget {
           Text(
             'Add a study goal to get started.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: mutedSage,
-              fontSize: 13,
-            ),
+            style: TextStyle(color: mutedSage, fontSize: 13),
           ),
         ],
       ),
@@ -613,11 +685,9 @@ class AddGoalScreen extends StatefulWidget {
 class _AddGoalScreenState extends State<AddGoalScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final TextEditingController _subjectController =
-      TextEditingController();
+  final TextEditingController _subjectController = TextEditingController();
 
-  final TextEditingController _hoursController =
-      TextEditingController();
+  final TextEditingController _hoursController = TextEditingController();
 
   @override
   void dispose() {
@@ -635,21 +705,13 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
     final subject = _subjectController.text.trim();
     final hours = int.parse(_hoursController.text.trim());
 
-    Navigator.pop(
-      context,
-      {
-        'subject': subject,
-        'hours': hours,
-      },
-    );
+    Navigator.pop(context, {'subject': subject, 'hours': hours});
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Add Study Goal'),
-      ),
+      appBar: AppBar(title: const Text('Add Study Goal')),
 
       body: SafeArea(
         child: SingleChildScrollView(
@@ -674,10 +736,7 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
 
                 const Text(
                   'Add a subject and plan your study hours.',
-                  style: TextStyle(
-                    color: mutedSage,
-                    fontSize: 14,
-                  ),
+                  style: TextStyle(color: mutedSage, fontSize: 14),
                 ),
 
                 const SizedBox(height: 30),
@@ -735,9 +794,7 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: oxblood,
                       foregroundColor: softWhite,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 16,
-                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
                     child: const Text('Save Goal'),
                   ),
