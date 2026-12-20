@@ -1,12 +1,22 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
+import 'auth/auth_screen.dart';
+import 'auth/auth_service.dart';
 import 'database_helper.dart';
+import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize Firebase.
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
 
   // Configure SQLite for Chrome.
   if (kIsWeb) {
@@ -53,7 +63,42 @@ class StudyPlannerApp extends StatelessWidget {
           centerTitle: false,
         ),
       ),
-      home: const HomeScreen(),
+      home: const AuthGate(),
+    );
+  }
+}
+
+// --------------------------------------------------
+// AUTHENTICATION GATE
+// --------------------------------------------------
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: AuthService().authStateChanges,
+      builder: (context, snapshot) {
+        // Wait for Firebase to determine authentication state.
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(
+                color: oxblood,
+              ),
+            ),
+          );
+        }
+
+        // User is logged in.
+        if (snapshot.hasData) {
+          return const HomeScreen();
+        }
+
+        // User is not logged in.
+        return const AuthScreen();
+      },
     );
   }
 }
@@ -98,15 +143,18 @@ class _HomeScreenState extends State<HomeScreen> {
         isLoading = false;
       });
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not load goals: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load goals: $error')),
+      );
     }
   }
 
   // Calculate total study hours.
   int get totalHours {
-    return goals.fold<int>(0, (total, goal) => total + (goal['hours'] as int));
+    return goals.fold<int>(
+      0,
+      (total, goal) => total + (goal['hours'] as int),
+    );
   }
 
   // Calculate completed goals.
@@ -153,7 +201,25 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (result == null) return;
 
-    await addGoal(result['subject'] as String, result['hours'] as int);
+    await addGoal(
+      result['subject'] as String,
+      result['hours'] as int,
+    );
+  }
+
+  // Sign out the current user.
+  Future<void> signOut() async {
+    try {
+      await AuthService().logout();
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not sign out: $error'),
+        ),
+      );
+    }
   }
 
   @override
@@ -162,8 +228,18 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text(
           'My Study Planner',
-          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.3),
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.3,
+          ),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Sign out',
+            icon: const Icon(Icons.logout),
+            onPressed: signOut,
+          ),
+        ],
       ),
 
       floatingActionButton: FloatingActionButton(
@@ -175,7 +251,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
 
       body: isLoading
-          ? const Center(child: CircularProgressIndicator(color: oxblood))
+          ? const Center(
+              child: CircularProgressIndicator(color: oxblood),
+            )
           : SafeArea(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
@@ -301,7 +379,9 @@ class StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: softWhite,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: antiqueBrass.withValues(alpha: 0.35)),
+        border: Border.all(
+          color: antiqueBrass.withValues(alpha: 0.35),
+        ),
       ),
       child: Column(
         children: [
@@ -323,7 +403,10 @@ class StatCard extends StatelessWidget {
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: deepInk, fontSize: 11),
+            style: const TextStyle(
+              color: deepInk,
+              fontSize: 11,
+            ),
           ),
         ],
       ),
@@ -391,7 +474,9 @@ class GoalCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: softWhite,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: antiqueBrass.withValues(alpha: 0.35)),
+          border: Border.all(
+            color: antiqueBrass.withValues(alpha: 0.35),
+          ),
         ),
         child: Row(
           children: [
@@ -425,7 +510,10 @@ class GoalCard extends StatelessWidget {
 
                   Text(
                     '$hours hours · ${isDone ? 'Completed' : 'In progress'}',
-                    style: const TextStyle(color: mutedSage, fontSize: 12),
+                    style: const TextStyle(
+                      color: mutedSage,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ),
@@ -434,7 +522,10 @@ class GoalCard extends StatelessWidget {
             IconButton(
               tooltip: 'Delete goal',
               onPressed: onDelete,
-              icon: const Icon(Icons.delete_outline, color: oxblood),
+              icon: const Icon(
+                Icons.delete_outline,
+                color: oxblood,
+              ),
             ),
           ],
         ),
@@ -460,7 +551,11 @@ class EmptyState extends StatelessWidget {
       ),
       child: const Column(
         children: [
-          Icon(Icons.menu_book_outlined, color: antiqueBrass, size: 45),
+          Icon(
+            Icons.menu_book_outlined,
+            color: antiqueBrass,
+            size: 45,
+          ),
 
           SizedBox(height: 12),
 
@@ -478,7 +573,10 @@ class EmptyState extends StatelessWidget {
           Text(
             'Add a study goal to get started.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: mutedSage, fontSize: 13),
+            style: TextStyle(
+              color: mutedSage,
+              fontSize: 13,
+            ),
           ),
         ],
       ),
@@ -515,9 +613,11 @@ class AddGoalScreen extends StatefulWidget {
 class _AddGoalScreenState extends State<AddGoalScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final TextEditingController _subjectController = TextEditingController();
+  final TextEditingController _subjectController =
+      TextEditingController();
 
-  final TextEditingController _hoursController = TextEditingController();
+  final TextEditingController _hoursController =
+      TextEditingController();
 
   @override
   void dispose() {
@@ -535,13 +635,21 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
     final subject = _subjectController.text.trim();
     final hours = int.parse(_hoursController.text.trim());
 
-    Navigator.pop(context, {'subject': subject, 'hours': hours});
+    Navigator.pop(
+      context,
+      {
+        'subject': subject,
+        'hours': hours,
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Add Study Goal')),
+      appBar: AppBar(
+        title: const Text('Add Study Goal'),
+      ),
 
       body: SafeArea(
         child: SingleChildScrollView(
@@ -566,7 +674,10 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
 
                 const Text(
                   'Add a subject and plan your study hours.',
-                  style: TextStyle(color: mutedSage, fontSize: 14),
+                  style: TextStyle(
+                    color: mutedSage,
+                    fontSize: 14,
+                  ),
                 ),
 
                 const SizedBox(height: 30),
@@ -624,7 +735,9 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: oxblood,
                       foregroundColor: softWhite,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 16,
+                      ),
                     ),
                     child: const Text('Save Goal'),
                   ),
